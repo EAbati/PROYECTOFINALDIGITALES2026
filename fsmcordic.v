@@ -16,62 +16,62 @@ module fsmcordic#(parameter WIDTH=24)(
     reg signed [WIDTH-1:0] y;//seno del angulo para iterar
     reg signed [WIDTH-1:0] y_i1;//siguiente iteracion
     reg signed [WIDTH-1:0] x_i1;
-    reg [WIDTH-1:0]arctan;//angulo
+    reg signed [WIDTH-1:0] z_i1;//no lo necesita a fuerzas pero hara el codigo mas manejable
+    reg signed [WIDTH-1:0]arctan;//angulo
     reg [4:0]i;//iteracion
     //reg minuscos;//para guardar el negativo segun el cuadrante
     // reg minussen;
     reg d_sig;//suma o resta
 
     ROM arctancalc(
-        .clk(clk),
-        .i(read_addr),
-        .arctan(read_data),
+        .read_addr(i),
+        .read_data(arctan)
     );
-
+    always @(*) begin// esto se calcula continuamente fuera de los ciclos de reloj
+        d_sig = z[WIDTH-1];
+        if (d_sig) begin//cambiamos el simbolo segun si el angulo se paso
+            x_i1=x+(y >>> i);//como la proxima iteracion depende X de Y, y Y de X primero pasamos todo a una variable temporal
+            y_i1=y-(x >>> i);
+            z_i1=z+arctan;
+        end
+        else begin                            
+            x_i1=x-(y >>> i);
+            y_i1=y+(x >>> i);
+            z_i1=z-arctan;
+        end
+    end
     always @(posedge clk,posedge rst) begin
         if (rst) begin
             state<=IDLE;
-            z<=z_in;
+            z<=0;
             x<=24'h009B75;//se le agrega la constante para que quede de la longitud corecta, calculada segun el numero de iteraciones
             y<=0;
-            d_sig<=0;
-            x_i1<=0;
-            y_i1<=0;
             x_out<=0;
             y_out<=0;
             done<=0;
+            i<=0;
         end
         else begin
             case (state)
                 IDLE: begin
                     z<=z_in;
                     x<=24'h009B75;//todo igual que el rst
-                    d_sig<=0;
-                    x_i1<=0;
-                    y_i1<=0;
+                    y<=0;
                     x_out<=0;
                     y_out<=0;
                     done<=0;
+                    i<=0;
                     if (enable) begin
                         state<=EVALUATE;
                     end
                 end
 // Ahorita suponemos que el angulo esta entre los 90° por lo que no haremos + ni - ya que ya paso por el modulo que lo pasa a 90°
                 EVALUATE: begin
-                    if (d_sig) begin//cambiamos el simbolo segun si el angulo se paso
-                        x_i1<=x+(y >>> i);//como la proxima iteracion depende X de Y, y Y de X primero pasamos todo a una variable temporal
-                        y_i1<=y-(x >>> i);
-                        z<=z+arctan;
-                    end
-                    else begin                            
-                        x_i1<=x-(y_iter >>> i);
-                        y_i1<=y+(x_iter >>> i);
-                        z=z-arctan;//como z solo depende de si misma no se necesita la variable temporal
-                    end
                     i<=i+1;
                     x<=x_i1;//y despues de calcular todo lo pasamos a los valores reales que se iteraran despues
                     y<=y_i1;
-                    if (i=15) begin                        
+                    z<=z_i1;
+                    if (i==15) begin                        
                         state<=DONE;
                     end
                 end
@@ -79,6 +79,16 @@ module fsmcordic#(parameter WIDTH=24)(
                     x_out<=x;
                     y_out<=y;
                     done<=1;
+                    if (enable) begin
+                        z<=z_in;
+                        x<=24'h009B75;//todo igual que el rst
+                        y<=0;
+                        x_out<=0;
+                        y_out<=0;
+                        done<=0;
+                        i<=0;
+                        state<=EVALUATE;
+                    end
                 end
                 default:begin
                     state<=IDLE;

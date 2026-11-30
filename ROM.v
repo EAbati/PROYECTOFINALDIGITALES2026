@@ -1,5 +1,4 @@
-module ROM#(parameter DATA_WIDTH = 32, parameter ADDR_WIDTH = 8)(
-    input  clk,
+module ROM#(parameter DATA_WIDTH = 24, parameter ADDR_WIDTH = 4)(
     input  [ADDR_WIDTH-1:0] read_addr,
     output reg [DATA_WIDTH-1:0] read_data
 );
@@ -10,7 +9,7 @@ module ROM#(parameter DATA_WIDTH = 32, parameter ADDR_WIDTH = 8)(
         $readmemh("rom_data.txt", rom);
     end
 
-    always @(posedge clk) begin
+    always @(*) begin
         read_data <= rom[read_addr];
     end
 endmodule
