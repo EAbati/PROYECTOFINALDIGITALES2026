@@ -2,13 +2,14 @@ module fsmcordic#(parameter WIDTH=24)(
     input clk,
     input rst,
     input enable,
-    input signed [WIDTH-1:0] z,//angulo
-    output signed [WIDTH-1:0] x_out,//coseno del angulo
-    output signed [WIDTH-1:0] y_out//seno del angulo
+    input signed [WIDTH-1:0] z,//angulo, del z_90 se pasara a uno signado con punto fijo a Q8.16
+    output signed [WIDTH-1:0] x_out,//coseno del angulo tambien Q8.16
+    output signed [WIDTH-1:0] y_out,//seno del angulo tambien Q8.16
+    output done// para prender un led cuando ya termino los calculos
 );
-    localparam IDLE=0;
-    localparam EVALUATE=1;
-    localparam DONE=2;
+    localparam IDLE=2'b00;
+    localparam EVALUATE=2'b01;
+    localparam DONE=2'b10;
     reg[1:0]state;
     reg signed [WIDTH-1:0] x,//coseno del angulo para iterar
     reg signed [WIDTH-1:0] y//seno del angulo para iterar
@@ -26,9 +27,9 @@ module fsmcordic#(parameter WIDTH=24)(
         .arctan(read_data),
     );
 
-    always @(*) begin
+    always @(posedge clk,posedge rst) begin
         if (rst) begin
-            state=IDLE;
+            state<=IDLE;
             x=24'h009B75;//se le agrega la constante para que quede de la longitud corecta, calculada segun el numero de iteraciones
             y=0;
             d_sig=0;
@@ -36,6 +37,7 @@ module fsmcordic#(parameter WIDTH=24)(
             y_i1=0;
             x_out=0;
             y_out=0;
+            done=0;
         end
         else begin
             case (state)
@@ -46,11 +48,12 @@ module fsmcordic#(parameter WIDTH=24)(
                     y_i1=0;
                     x_out=0;
                     y_out=0;
+                    done=0;
                     if (enable) begin
                         state<=EVALUATE;
                     end
                 end
-/* Ahorita suponemos que el angulo esta entre los 90° por lo que no haremos + ni -*/
+// Ahorita suponemos que el angulo esta entre los 90° por lo que no haremos + ni - ya que ya paso por el modulo que lo pasa a 90°
                 EVALUATE: begin
                     for (i = 0; i < 16; i = i + 1) begin
                         if (d_sig) begin//cambiamos el simbolo segun si el angulo se paso
@@ -72,7 +75,8 @@ module fsmcordic#(parameter WIDTH=24)(
                 end
                 DONE: begin
                     x_out<=x;
-                    y_out<y;
+                    y_out<=y;
+                    done=1;
                 end
                 default:begin
                     state<=IDLE;
