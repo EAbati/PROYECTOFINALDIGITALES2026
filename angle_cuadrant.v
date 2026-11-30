@@ -24,7 +24,7 @@ module angle_cuadrant#(parameter WIDTH=24)(
         else if (z_360 < 180) begin// Cuadrante 2
             cos_sig = 1'b1;// -
             sen_sig = 1'b0;// +
-            z_90 = z_360-9'd90;
+            z_90 = 9'd180-z_360;
         end 
         else if (z_360 < 270) begin// Cuadrante 3
             cos_sig = 1'b1;// -
@@ -34,7 +34,7 @@ module angle_cuadrant#(parameter WIDTH=24)(
         else begin// Cuadrante 4
             cos_sig = 1'b0;// +
             sen_sig = 1'b1;// -
-            z_90 = z_360-9'd270;
+            z_90 = 9'd360-z_360;
         end
     end
 
