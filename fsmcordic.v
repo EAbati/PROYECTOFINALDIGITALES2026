@@ -2,7 +2,7 @@ module fsmcordic#(parameter WIDTH=24)(
     input clk,
     input rst,
     input enable,
-    input signed [WIDTH-1:0] z_in,//angulo, del z_90 se pasara a uno signado con punto fijo a Q8.16
+    input signed [WIDTH-1:0] z_90,//angulo, del z_90 se pasara a uno signado con punto fijo a Q8.16
     output reg signed [WIDTH-1:0] x_out,//coseno del angulo tambien Q8.16
     output reg signed [WIDTH-1:0] y_out,//seno del angulo tambien Q8.16
     output reg done// para prender un led cuando ya termino los calculos
