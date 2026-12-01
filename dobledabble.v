@@ -7,15 +7,15 @@ module dobledabble#(parameter IN_WIDTH = 17,parameter BCD_DIGITS = 5)(//los deja
   
     always @(*) begin
         bcd_temp = 0;
-      for (i = BIN_WIDTH-1; i >= 0; i = i-1) begin//vamos a leer de arriba a abajo
+      for (i = IN_WIDTH-1; i >= 0; i = i-1) begin//vamos a leer de arriba a abajo
             // Correccion de cada digito BCD
         for (j = 0; j < BCD_DIGITS; j = j+1) begin//aqui guardamos de abajo hacia arriba
-          if (bcd_temp[j*4 +: 4] >= 5)//
-                    bcd_temp[j*4 +: 4] = bcd_temp[j*4 +: 4] + 3;
+          if (bcd_temp[j*4 +: 4] >= 4'd5)//el [[j*4 +: 4]funciona para siempre agarrar grupos de 4 bits
+            bcd_temp[j*4 +: 4] = bcd_temp[j*4 +: 4] + 4'd3;
             end
             // Desplazamiento e ingreso del siguiente bit
             bcd_temp = bcd_temp << 1;
-            bcd_temp[0] = bin_in[i];
+            bcd_temp[0] = b_in[i];
         end
         bcd_out = bcd_temp;
     end
