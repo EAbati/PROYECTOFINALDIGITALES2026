@@ -54,7 +54,7 @@ module fsmcordic#(parameter WIDTH=24)(
         else begin
             case (state)
                 IDLE: begin
-                    z<=z_in;
+                    z<=z_90;
                     x<=24'h009B75;//todo igual que el rst
                     y<=0;
                     x_out<=0;
