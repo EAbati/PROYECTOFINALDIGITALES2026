@@ -18,7 +18,7 @@ module fsmcordic#(parameter WIDTH=24)(
     reg signed [WIDTH-1:0] x_i1;
     reg signed [WIDTH-1:0] z_i1;//no lo necesita a fuerzas pero hara el codigo mas manejable
     reg signed [WIDTH-1:0]arctan;//angulo
-    reg [4:0]i;//iteracion
+    reg [3:0]i;//iteracion
     //reg minuscos;//para guardar el negativo segun el cuadrante
     // reg minussen;
     reg d_sig;//suma o resta
@@ -80,7 +80,7 @@ module fsmcordic#(parameter WIDTH=24)(
                     y_out<=y;
                     done<=1;
                     if (enable) begin
-                        z<=z_in;
+                        z<=z_90;
                         x<=24'h009B75;//todo igual que el rst
                         y<=0;
                         x_out<=0;
