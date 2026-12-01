@@ -1,18 +1,35 @@
-module separador_decimales#(parameter WIDTH=24)(
-    input signed [WIDTH-1:0] x_out,
-    output reg [7:0] x_integer,
-    output reg [16:0] x_decimal,// son 1 bit mas grande para que quepan todos los numeros de 5 decimales
+module separador_decimales #(
+    parameter WIDTH = 24
+)(
+    input  wire signed [WIDTH-1:0] val_out,   // Entrada ya multiplexada (X o Y)
+    output reg         [7:0]       integer_out,
+    output reg         [16:0]      decimal_out, // 17 bits para 5 decimales (0..99999)
+    output wire                    is_zero
 );
-    reg [15:0] x_fraction;// son operadores para convertir el numero del fraccionario a decimal entero (el puro valor por si solo esta mal)
-    reg [32:0] x_product;//necesitan que quepa todo el numero de la operacion por eso tan grandes
-    always @(*) begin
-        // Separar parte entera y fraccionaria
-        x_integer = x_out[WIDTH-1:16];
-        x_fraction = x_out[15:0];
+    reg [WIDTH-1:0] val_mag;
+    reg [15:0]      fraction;
+    reg [32:0]      product;
+    reg [16:0]      scaled_tmp;
 
-        // Convertir fraccion a cinco decimales
-        x_product = x_fraction * 100000;
-        x_decimal = x_product >> 16;
+    always @(*) begin
+        // Asegurar magnitud positiva por si hubiera residuo de -1 LSB en 0°/90°
+        val_mag  = val_out[WIDTH-1] ? (~val_out + {{(WIDTH-1){1'b0}}, 1'b1}) : val_out;
+        fraction = val_mag[15:0];
+
+        // Convertir fracción a cinco decimales con redondeo (+32768 = 0.5 LSB)
+        product    = (fraction * 17'd100000) + 33'd32768;
+        scaled_tmp = product[32:16]; // Equivalente a product >> 16
+
+        // Ajuste de acarreo si el redondeo llega a 100000 (ej. 0.999995 -> 1.00000)
+        if (scaled_tmp >= 17'd100000) begin
+            integer_out = val_mag[WIDTH-1:16] + 8'd1;
+            decimal_out = 17'd0;
+        end else begin
+            integer_out = val_mag[WIDTH-1:16];
+            decimal_out = scaled_tmp;
+        end
     end
-    
+
+    assign is_zero = (integer_out == 8'd0) && (decimal_out == 17'd0);
+
 endmodule
