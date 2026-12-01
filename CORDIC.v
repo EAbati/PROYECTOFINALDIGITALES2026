@@ -1,4 +1,4 @@
-module cordic_top #(
+module Cordic #(
     parameter IN_WIDTH   = 32, // Entrada angular Q16.16
     parameter CALC_WIDTH = 24, // Datapath CORDIC Q8.16
     parameter DEC_DIGITS = 5,  // 5 dígitos decimales (HEX4..HEX0)
@@ -17,22 +17,30 @@ module cordic_top #(
 );
 
     // -------------------------------------------------------------------------
-    // 0. Debouncers para botones físicos KEY[0] (rst) y KEY[1] (enable)
-    //    Nota: Los botones de la DE10-Lite son activos en bajo (~KEY)
+    // 0. Debouncers para KEY[0] (rst) y KEY[1] (enable)
+    //    ACTIVO_BAJO = 1 ya invierte la señal del botón físico adentro
     // -------------------------------------------------------------------------
     wire rst_clean;
     wire enable_clean;
 
-    debouncer_student u_deb_rst (
-        .clk   (MAX10_CLK1_50),
-        .btn_in(~KEY[0]),
-        .btn_out(rst_clean)
+    debouncer #(
+        .ANCHO_CONTADOR(20),
+        .ACTIVO_BAJO(1)
+    ) u_deb_rst (
+        .clk           (MAX10_CLK1_50),
+        .rst_n         (1'b1),
+        .raw_btn       (KEY[0]),
+        .debounced_btn (rst_clean)
     );
 
-    debouncer_student u_deb_en (
-        .clk   (MAX10_CLK1_50),
-        .btn_in(~KEY[1]),
-        .btn_out(enable_clean)
+    debouncer #(
+        .ANCHO_CONTADOR(20),
+        .ACTIVO_BAJO(1)
+    ) u_deb_en (
+        .clk           (MAX10_CLK1_50),
+        .rst_n         (1'b1),
+        .raw_btn       (KEY[1]),
+        .debounced_btn (enable_clean)
     );
 
     wire sel_xy = SW[8]; // 0 = Coseno (X), 1 = Seno (Y)
