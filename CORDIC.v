@@ -5,9 +5,9 @@ module Cordic #(
     parameter DEC_WIDTH  = 17  // 17 bits para que quepan todos los números de 5 decimales (0..99998)
 )(
     input  wire        MAX10_CLK1_50, // Reloj de 50 MHz de la DE10-Lite
-    input  wire [8:0]  SW,            // SW[7:0]=ángulo (0..255°), SW[8]=Mux X/Y
+    input  wire [9:0]  SW,            // SW[7:0]=magnitud (0..255°), SW[8]=Mux X/Y, SW[9]=signo ángulo (-)
     input  wire [1:0]  KEY,           // KEY[0]=rst, KEY[1]=enable (activos en bajo en tarjeta)
-    output wire [9:0]  LEDR,          // LEDR[0]=signo (-), LEDR[1]=X/Y, LEDR[9]=done
+    output wire [9:0]  LEDR,          // LEDR[0]=signo resultado (-), LEDR[1]=X/Y, LEDR[9]=done
     output wire [7:0]  HEX5,          // [7]=Punto decimal encendido, [6:0]=Entero
     output wire [6:0]  HEX4,          // Décimas
     output wire [6:0]  HEX3,          // Centésimas
@@ -18,7 +18,6 @@ module Cordic #(
 
     // -------------------------------------------------------------------------
     // 0. Antirrebote para botones físicos KEY[0] (rst) y KEY[1] (enable)
-    //    ACTIVO_BAJO = 1 ya invierte la señal del botón físico internamente
     // -------------------------------------------------------------------------
     wire rst_clean;
     wire enable_clean;
@@ -43,10 +42,12 @@ module Cordic #(
         .debounced_btn (enable_clean)
     );
 
-    wire sel_xy = SW[8]; // 0 = Coseno (X), 1 = Seno (Y)
+    wire sel_xy   = SW[8]; // 0 = Coseno (X), 1 = Seno (Y)
+    wire angle_neg = SW[9]; // 0 = Ángulo positivo (+), 1 = Ángulo negativo (-)
 
-    // Entrada Q16.16: [31:24]=0, [23:16]=SW[7:0] (0..255°), [15:0]=0
-    wire signed [IN_WIDTH-1:0] z_full = {8'd0, SW[7:0], 16'd0};
+    // Conversión de SW[7:0] a entero con signo de 16 bits y empaquetado a Q16.16
+    wire signed [15:0] angle_int = angle_neg ? -{8'd0, SW[7:0]} : {8'd0, SW[7:0]};
+    wire signed [IN_WIDTH-1:0] z_full = {angle_int, 16'd0};
 
     // -------------------------------------------------------------------------
     // 1. Reducción de cuadrante a [0, 90°] y detección de signos
@@ -145,9 +146,10 @@ module Cordic #(
     // -------------------------------------------------------------------------
     // 7. LEDs de estado en la DE10-Lite
     // -------------------------------------------------------------------------
-    assign LEDR[0]   = sig_out & ~is_zero; // 1 = Negativo (apagado si es 0.00000)
+    assign LEDR[0]   = sig_out & ~is_zero; // 1 = Resultado negativo (apagado si es 0.00000)
     assign LEDR[1]   = sel_xy;             // 0 = Coseno (X), 1 = Seno (Y)
-    assign LEDR[8:2] = 7'd0;               // LEDs sin usar apagados
+    assign LEDR[2]   = angle_neg;          // 1 = Ángulo de entrada negativo
+    assign LEDR[8:3] = 6'd0;               // LEDs sin usar apagados
     assign LEDR[9]   = done;               // 1 = Cálculo terminado
 
 endmodule
