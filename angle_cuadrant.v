@@ -8,7 +8,7 @@ module angle_cuadrant#(parameter WIDTH=32)(
     reg signed [WIDTH-1:0] z_360; // Rango 0 a 359
     localparam signed [31:0] ANG_90  = 32'h005A0000;//90° en Q16.16
     localparam signed [31:0] ANG_180 = 32'h00B40000;//180° en Q16.16
-    localparam signed [31:0] ANG_270 = 32'h011E0000;//270° en Q16.16
+    localparam signed [31:0] ANG_270 = 32'h010E0000;//270° en Q16.16
     localparam signed [31:0] ANG_360 = 32'h01680000;//360° en Q16.16
     always @(*) begin
         // 1. Normalizar de (-inf, +inf) a [0, 359]claro con decimales
