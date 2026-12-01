@@ -1,12 +1,12 @@
 module Cordic #(
-    parameter IN_WIDTH   = 32, // Entrada angular Q16.16
-    parameter CALC_WIDTH = 24, // Datapath CORDIC Q8.16
-    parameter DEC_DIGITS = 5,  // 5 dígitos decimales (HEX4..HEX0)
-    parameter DEC_WIDTH  = 17  // 17 bits para representar 0..99998
+    parameter IN_WIDTH   = 32, // Entrada angular Q16.16 (16 enteros con signo, 16 decimales)
+    parameter CALC_WIDTH = 24, // Datapath CORDIC Q8.16 (8 enteros con signo, 16 decimales)
+    parameter DEC_DIGITS = 5,  // 5 dígitos decimales en displays (HEX4..HEX0)
+    parameter DEC_WIDTH  = 17  // 17 bits para que quepan todos los números de 5 decimales (0..99998)
 )(
-    input  wire        MAX10_CLK1_50, // Reloj 50 MHz DE10-Lite
+    input  wire        MAX10_CLK1_50, // Reloj de 50 MHz de la DE10-Lite
     input  wire [8:0]  SW,            // SW[7:0]=ángulo (0..255°), SW[8]=Mux X/Y
-    input  wire [1:0]  KEY,           // KEY[0]=rst, KEY[1]=enable (activos en bajo)
+    input  wire [1:0]  KEY,           // KEY[0]=rst, KEY[1]=enable (activos en bajo en tarjeta)
     output wire [9:0]  LEDR,          // LEDR[0]=signo (-), LEDR[1]=X/Y, LEDR[9]=done
     output wire [7:0]  HEX5,          // [7]=Punto decimal encendido, [6:0]=Entero
     output wire [6:0]  HEX4,          // Décimas
@@ -17,8 +17,8 @@ module Cordic #(
 );
 
     // -------------------------------------------------------------------------
-    // 0. Debouncers para KEY[0] (rst) y KEY[1] (enable)
-    //    ACTIVO_BAJO = 1 ya invierte la señal del botón físico adentro
+    // 0. Antirrebote para botones físicos KEY[0] (rst) y KEY[1] (enable)
+    //    ACTIVO_BAJO = 1 ya invierte la señal del botón físico internamente
     // -------------------------------------------------------------------------
     wire rst_clean;
     wire enable_clean;
@@ -49,7 +49,7 @@ module Cordic #(
     wire signed [IN_WIDTH-1:0] z_full = {8'd0, SW[7:0], 16'd0};
 
     // -------------------------------------------------------------------------
-    // 1. Reducción de cuadrante [0..90°] y detección de signos
+    // 1. Reducción de cuadrante a [0, 90°] y detección de signos
     // -------------------------------------------------------------------------
     wire [CALC_WIDTH-1:0] z_90;
     wire                  cos_sig, sen_sig;
@@ -82,7 +82,7 @@ module Cordic #(
     );
 
     // -------------------------------------------------------------------------
-    // 3. Multiplexor X (Coseno) / Y (Seno) antes del separador
+    // 3. Multiplexor X (Coseno) / Y (Seno) antes del separador de decimales
     // -------------------------------------------------------------------------
     wire signed [CALC_WIDTH-1:0] val_out;
     wire                         sig_out;
