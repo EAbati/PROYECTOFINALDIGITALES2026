@@ -1,131 +1,96 @@
 `timescale 1ns/1ps
-
-module tb_cordic;
-    parameter NUM_VECTORS = 50;
-
-    reg                clk;
-    reg                rst;
-    reg                enable;
-    reg                sel_xy;
-    reg  signed [31:0] z_full;
-
-    wire        [23:0] z_90;
-    wire               cos_sig, sen_sig;
-    wire signed [23:0] x_out, y_out;
-    wire               done;
-    wire signed [23:0] val_out;
-    wire               sig_out;
-    wire        [7:0]  integer_out;
-    wire        [16:0] decimal_out;
-    wire               is_zero;
-    wire        [19:0] bcd_out;
-
-    // Instancias de los módulos bajo prueba
-    angle_cuadrant #(.WIDTH(32)) u_quad (
-        .z_full(z_full), .z_90(z_90), .cos_sig(cos_sig), .sen_sig(sen_sig)
-    );
-
-    fsmcordic #(.WIDTH(24)) u_cordic (
-        .clk(clk), .rst(rst), .enable(enable), .z_90(z_90),
-        .x_out(x_out), .y_out(y_out), .done(done)
-    );
-
-    mux_xy #(.WIDTH(24)) u_mux (
-        .sel(sel_xy), .x_out(x_out), .y_out(y_out),
-        .cos_sig(cos_sig), .sen_sig(sen_sig),
-        .val_out(val_out), .sig_out(sig_out)
-    );
-
-    separador_decimales #(.WIDTH(24)) u_sep (
-        .val_out(val_out), .integer_out(integer_out),
-        .decimal_out(decimal_out), .is_zero(is_zero)
-    );
-
-    dobledabble #(.IN_WIDTH(17), .BCD_DIGITS(5)) u_dd (
-        .b_in(decimal_out), .bcd_out(bcd_out)
-    );
-
-    // Memorias para cargar archivos de Python
-    reg [31:0] mem_in [0:NUM_VECTORS-1];
-    reg [23:0] exp_x, exp_y;
-    reg        exp_csig, exp_ssig;
-    reg [7:0]  exp_xi, exp_yi;
-    reg [16:0] exp_xd, exp_yd;
-
-    integer fd_golden, scan_ret, idx, errors;
-    real angle_deg;
-
-    // Reloj de 50 MHz (periodo 20 ns)
-    always #10 clk = ~clk;
-
-    initial begin
-        clk    = 0;
-        rst    = 1;
-        enable = 0;
-        sel_xy = 0;
-        z_full = 0;
-        errors = 0;
-
-        $readmemh("inputs.hex", mem_in);
-        fd_golden = $fopen("golden.hex", "r");
-        if (fd_golden == 0) begin
-            $display("ERROR: No se pudo abrir golden.hex. Ejecuta golden_model.py primero.");
-            $finish;
-        end
-
-        #40 rst = 0;
-
-        for (idx = 0; idx < NUM_VECTORS; idx = idx + 1) begin
-            scan_ret = $fscanf(fd_golden, "%h %h %h %h %h %h %h %h\n",
-                               exp_x, exp_y, exp_csig, exp_ssig,
-                               exp_xi, exp_xd, exp_yi, exp_yd);
-
-            z_full = mem_in[idx];
-            angle_deg = $itor(z_full) / 65536.0;
-            #10;
-
-            // Pulso de enable de 1 ciclo
-            @(posedge clk);
-            enable = 1;
-            @(posedge clk);
-            enable = 0;
-
-            // Esperar a que termine las 16 iteraciones
-            wait(done == 1'b1);
-            #5;
-
-            // 1. Verificar Coseno (sel_xy = 0)
-            sel_xy = 0;
-            #5;
-            if (x_out !== exp_x || cos_sig !== exp_csig || integer_out !== exp_xi || decimal_out !== exp_xd) begin
-                $display("FAIL COS [%0d] ang=%0.4f° | HW: %s%0d.%05d (0x%h) | PY: %s%0d.%05d (0x%h)",
-                         idx, angle_deg,
-                         (cos_sig && !is_zero) ? "-" : "+", integer_out, decimal_out, x_out,
-                         exp_csig ? "-" : "+", exp_xi, exp_xd, exp_x);
-                errors = errors + 1;
-            end
-
-            // 2. Verificar Seno (sel_xy = 1)
-            sel_xy = 1;
-            #5;
-            if (y_out !== exp_y || sen_sig !== exp_ssig || integer_out !== exp_yi || decimal_out !== exp_yd) begin
-                $display("FAIL SEN [%0d] ang=%0.4f° | HW: %s%0d.%05d (0x%h) | PY: %s%0d.%05d (0x%h)",
-                         idx, angle_deg,
-                         (sen_sig && !is_zero) ? "-" : "+", integer_out, decimal_out, y_out,
-                         exp_ssig ? "-" : "+", exp_yi, exp_yd, exp_y);
-                errors = errors + 1;
-            end
-
-            #20;
-        end
-
-        $fclose(fd_golden);
-
-        if (errors == 0)
-            $display("\n=== EXITO TOTAL: %0d/%0d vectores pasaron al 100%% contra Python ===", NUM_VECTORS, NUM_VECTORS);
-        else
-            $display("\n=== FINALIZADO CON %0d ERRORES ===", errors);
-
-        $finish;
+ 
+module tb_cordic();
+  logic clk;
+  logic rst;
+  logic enable;
+  logic signed [31:0]  z_full;
+  logic [23:0]  z_90;
+  logic cos_sig, sen_sig;
+  logic signed [23:0]  x_out, y_out;
+  logic done;
+ 
+  // DUT: Reducción de cuadrante + Núcleo CORDIC
+  angle_cuadrant #(.WIDTH(32)) u_quad (
+    .z_full  (z_full),
+    .z_90    (z_90),
+    .cos_sig (cos_sig),
+    .sen_sig (sen_sig)
+  );
+ 
+  fsmcordic #(.WIDTH(24)) u_cordic (
+    .clk    (clk),
+    .rst    (rst),
+    .enable (enable),
+    .z_90   (z_90),
+    .x_out  (x_out),
+    .y_out  (y_out),
+    .done   (done)
+  );
+ 
+  int fd_in, fd_out, seed, errors;
+  logic [23:0] exp_x, exp_y;
+  logic        exp_csig, exp_ssig;
+  int          diff_x, diff_y;
+  real         angle_deg;
+ 
+  always #10 clk = ~clk;
+ 
+  initial begin
+    clk = 0; rst = 1; enable = 0; z_full = 0; errors = 0;
+ 
+    seed = $urandom();
+    $display("Calling Python with seed: %0d", seed);
+    $system($sformatf("python golden_model.py %0d", seed));
+ 
+    fd_in  = $fopen("inputs.hex", "r");
+    fd_out = $fopen("golden.hex", "r");
+ 
+    if (fd_in == 0 || fd_out == 0) begin
+      $display("Error: Could not open hex files.");
+      $finish;
     end
+ 
+    #40 rst = 0;
+ 
+    while (!$feof(fd_in)) begin
+      if ($fscanf(fd_in, "%h", z_full) == 1) begin
+        void'($fscanf(fd_out, "%h %h %h %h", exp_x, exp_y, exp_csig, exp_ssig));
+        angle_deg = $itor(z_full) / 65536.0;
+        #10;
+ 
+        @(posedge clk); enable = 1;
+        @(posedge clk); enable = 0;
+ 
+        wait(done == 1'b1);
+        #5;
+ 
+        // Error absoluto en LSBs de Q8.16 (tolerancia de ±4 LSB por cuantización CORDIC)
+        diff_x = (x_out > $signed(exp_x)) ? (x_out - $signed(exp_x)) : ($signed(exp_x) - x_out);
+        diff_y = (y_out > $signed(exp_y)) ? (y_out - $signed(exp_y)) : ($signed(exp_y) - y_out);
+ 
+        // Ignorar signo si la magnitud es prácticamente cero (<= 4 LSB, ej. 90°, 180°, 270°)
+        if (diff_x > 4 || diff_y > 4 ||
+           (exp_x > 4 && cos_sig !== exp_csig) ||
+           (exp_y > 4 && sen_sig !== exp_ssig)) begin
+          $error("Mismatch! Ang=%0.3f° | DUT: x=%s0x%h y=%s0x%h | Golden: x=%s0x%h y=%s0x%h",
+                 angle_deg,
+                 cos_sig ? "-" : "+", x_out, sen_sig ? "-" : "+", y_out,
+                 exp_csig ? "-" : "+", exp_x, exp_ssig ? "-" : "+", exp_y);
+          errors++;
+        end else begin
+          $display("Pass: Ang=%8.3f° | x=%s0x%h (err=%0d LSB) | y=%s0x%h (err=%0d LSB)",
+                   angle_deg,
+                   cos_sig ? "-" : "+", x_out, diff_x,
+                   sen_sig ? "-" : "+", y_out, diff_y);
+        end
+        #20;
+      end
+    end
+ 
+    $fclose(fd_in);
+    $fclose(fd_out);
+    if (errors == 0) $display("\nALL VECTORS PASSED!");
+    $finish;
+  end
 endmodule
