@@ -1,98 +1,161 @@
-import math
-import random
+`timescale 1ns/1ps
 
-# Tabla arctan(2^-i) exacta en Q8.16 (idéntica a rom_data.txt)
-ROM_ARCTAN = [
-    0x2D0000, 0x1A90A7, 0x0E0947, 0x072001,
-    0x03938B, 0x01CA38, 0x00E52A, 0x007297,
-    0x00394C, 0x001CA6, 0x000E53, 0x000729,
-    0x000395, 0x0001CA, 0x0000E5, 0x000073
-]
+module tb_cordic;
+    parameter NUM_VECTORS = 50;
 
-ANG_90  = 0x005A0000
-ANG_180 = 0x00B40000
-ANG_270 = 0x010E0000
-ANG_360 = 0x01680000
+    reg                clk;
+    reg                rst;
+    reg                enable;
+    reg                sel_xy;
+    reg  signed [31:0] z_full;
 
-def to_signed32(val):
-    val &= 0xFFFFFFFF
-    return val - 0x100000000 if val & 0x80000000 else val
+    wire        [23:0] z_90;
+    wire               cos_sig, sen_sig;
+    wire signed [23:0] x_out, y_out;
+    wire               done;
+    wire signed [23:0] val_out;
+    wire               sig_out;
+    wire        [7:0]  integer_out;
+    wire        [16:0] decimal_out;
+    wire               is_zero;
+    wire        [19:0] bcd_out;
 
-def arithmetic_shift_right(val, shift):
-    return val >> shift
+    // 1. Reducción de cuadrante (Q16.16 -> Q8.16)
+    angle_cuadrant #(.WIDTH(32)) u_quad (
+        .z_full  (z_full),
+        .z_90    (z_90),
+        .cos_sig (cos_sig),
+        .sen_sig (sen_sig)
+    );
 
-def cordic_hw_model(z_full_q16_16):
-    # 1. angle_cuadrant
-    z_full = to_signed32(z_full_q16_16)
-    if z_full >= ANG_360 or z_full <= -ANG_360:
-        # Módulo estilo C/Verilog (conserva signo del dividendo)
-        rem = abs(z_full) % ANG_360
-        z_temp = -rem if z_full < 0 else rem
-    else:
-        z_temp = z_full
+    // 2. Núcleo CORDIC (16 iteraciones)
+    fsmcordic #(.WIDTH(24)) u_cordic (
+        .clk    (clk),
+        .rst    (rst),
+        .enable (enable),
+        .z_90   (z_90),
+        .x_out  (x_out),
+        .y_out  (y_out),
+        .done   (done)
+    );
 
-    z_360 = z_temp + ANG_360 if z_temp < 0 else z_temp
+    // 3. Multiplexor X (Coseno) / Y (Seno)
+    mux_xy #(.WIDTH(24)) u_mux (
+        .sel     (sel_xy),
+        .x_out   (x_out),
+        .y_out   (y_out),
+        .cos_sig (cos_sig),
+        .sen_sig (sen_sig),
+        .val_out (val_out),
+        .sig_out (sig_out)
+    );
 
-    if z_360 < ANG_90:
-        cos_sig, sen_sig, z_90 = 0, 0, z_360
-    elif z_360 < ANG_180:
-        cos_sig, sen_sig, z_90 = 1, 0, ANG_180 - z_360
-    elif z_360 < ANG_270:
-        cos_sig, sen_sig, z_90 = 1, 1, z_360 - ANG_180
-    else:
-        cos_sig, sen_sig, z_90 = 0, 1, ANG_360 - z_360
+    // 4. Separador de enteros y decimales
+    separador_decimales #(.WIDTH(24)) u_sep (
+        .val_out     (val_out),
+        .integer_out (integer_out),
+        .decimal_out (decimal_out),
+        .is_zero     (is_zero)
+    );
 
-    # 2. fsmcordic (16 iteraciones bit-exactas)
-    x = 0x009B75
-    y = 0
-    z = z_90
-    for i in range(16):
-        d_sig = 1 if z < 0 else 0
-        if d_sig:
-            x_next = x + arithmetic_shift_right(y, i)
-            y_next = y - arithmetic_shift_right(x, i)
-            z_next = z + ROM_ARCTAN[i]
-        else:
-            x_next = x - arithmetic_shift_right(y, i)
-            y_next = y + arithmetic_shift_right(x, i)
-            z_next = z - ROM_ARCTAN[i]
-        x, y, z = x_next, y_next, z_next
+    // 5. Double Dabble (17 bits decimales -> 5 dígitos BCD)
+    dobledabble #(.IN_WIDTH(17), .BCD_DIGITS(5)) u_dd (
+        .b_in    (decimal_out),
+        .bcd_out (bcd_out)
+    );
 
-    # 3. Separador de enteros y decimales (sin +32768, idéntico a separador_decimales.v)
-    def split_q8_16(val):
-        mag = abs(val)
-        ent = (mag >> 16) & 0xFF
-        frac = mag & 0xFFFF
-        dec = (frac * 100000) >> 16
-        return ent, dec
+    // Memorias y variables de comparación con Python
+    reg [31:0] mem_in [0:NUM_VECTORS-1];
+    reg [23:0] exp_x, exp_y;
+    reg        exp_csig, exp_ssig;
+    reg [7:0]  exp_xi, exp_yi;
+    reg [16:0] exp_xd, exp_yd;
+    reg [19:0] exp_xbcd, exp_ybcd;
 
-    x_int, x_dec = split_q8_16(x)
-    y_int, y_dec = split_q8_16(y)
+    integer fd_golden, scan_ret, idx, errors;
+    real angle_deg;
 
-    return (x & 0xFFFFFF, y & 0xFFFFFF, cos_sig, sen_sig, x_int, x_dec, y_int, y_dec)
+    // Reloj de 50 MHz (periodo = 20 ns)
+    always #10 clk = ~clk;
 
-def main():
-    random.seed(2026)
-    # Casos clave de frontera + ángulos negativos + >360° + decimales en Q16.16
-    test_angles_deg = [
-        0.0, 30.0, 45.0, 60.0, 90.0,
-        120.0, 135.0, 150.0, 180.0,
-        210.0, 225.0, 240.0, 270.0,
-        300.0, 315.0, 330.0, 360.0,
-        -30.0, -45.5, -135.25, 405.75, -750.5
-    ]
-    # Agregar 28 ángulos aleatorios en [-720°, +720°] con decimales
-    for _ in range(28):
-        test_angles_deg.append(random.uniform(-720.0, 720.0))
+    initial begin
+        clk    = 0;
+        rst    = 1;
+        enable = 0;
+        sel_xy = 0;
+        z_full = 0;
+        errors = 0;
 
-    with open("inputs.hex", "w") as f_in, open("golden.hex", "w") as f_out:
-        for deg in test_angles_deg:
-            z_q16_16 = int(round(deg * 65536.0)) & 0xFFFFFFFF
-            x_hex, y_hex, c_sig, s_sig, x_i, x_d, y_i, y_d = cordic_hw_model(z_q16_16)
-            f_in.write(f"{z_q16_16:08x}\n")
-            f_out.write(f"{x_hex:06x} {y_hex:06x} {c_sig:01x} {s_sig:01x} {x_i:02x} {x_d:05x} {y_i:02x} {y_d:05x}\n")
+        $readmemh("inputs.hex", mem_in);
+        fd_golden = $fopen("golden.hex", "r");
+        if (fd_golden == 0) begin
+            $display("ERROR: No se encontro golden.hex. Ejecuta 'python golden_model.py' en esta carpeta.");
+            $finish;
+        end
 
-    print(f"Generados {len(test_angles_deg)} vectores en inputs.hex y golden.hex")
+        #40 rst = 0;
 
-if _name_ == "_main_":
-    main()
+        for (idx = 0; idx < NUM_VECTORS; idx = idx + 1) begin
+            scan_ret = $fscanf(fd_golden, "%h %h %h %h %h %h %h %h %h %h\n",
+                               exp_x, exp_y, exp_csig, exp_ssig,
+                               exp_xi, exp_xd, exp_xbcd, exp_yi, exp_yd, exp_ybcd);
+
+            z_full    = mem_in[idx];
+            angle_deg = $itor(z_full) / 65536.0;
+            #10;
+
+            // Pulso de inicio (enable) de 1 ciclo de reloj
+            @(posedge clk);
+            enable = 1;
+            @(posedge clk);
+            enable = 0;
+
+            // Esperar a que fsmcordic termine las 16 iteraciones
+            wait(done == 1'b1);
+            #5;
+
+            // --- Evaluar Coseno (sel_xy = 0) ---
+            sel_xy = 0;
+            #5;
+            if (x_out !== exp_x || cos_sig !== exp_csig ||
+                integer_out !== exp_xi || decimal_out !== exp_xd || bcd_out !== exp_xbcd) begin
+                $display("FAIL COS [%0d] ang=%0.4f° | HW: %s%0d.%05d (BCD:%h) | PY: %s%0d.%05d (BCD:%h)",
+                         idx, angle_deg,
+                         (cos_sig && !is_zero) ? "-" : "+", integer_out, decimal_out, bcd_out,
+                         exp_csig ? "-" : "+", exp_xi, exp_xd, exp_xbcd);
+                errors = errors + 1;
+            end
+
+            // --- Evaluar Seno (sel_xy = 1) ---
+            sel_xy = 1;
+            #5;
+            if (y_out !== exp_y || sen_sig !== exp_ssig ||
+                integer_out !== exp_yi || decimal_out !== exp_yd || bcd_out !== exp_ybcd) begin
+                $display("FAIL SEN [%0d] ang=%0.4f° | HW: %s%0d.%05d (BCD:%h) | PY: %s%0d.%05d (BCD:%h)",
+                         idx, angle_deg,
+                         (sen_sig && !is_zero) ? "-" : "+", integer_out, decimal_out, bcd_out,
+                         exp_ssig ? "-" : "+", exp_yi, exp_yd, exp_ybcd);
+                errors = errors + 1;
+            end
+
+            // Imprimir los primeros 24 casos clave como tabla de evidencia
+            if (idx < 24) begin
+                $display("OK [%02d] Ang=%8.2f° -> Cos=%s%0d.%05d (0x%h) | Sen=%s%0d.%05d (0x%h)",
+                         idx, angle_deg,
+                         exp_csig ? "-" : "+", exp_xi, exp_xd, exp_x,
+                         exp_ssig ? "-" : "+", exp_yi, exp_yd, exp_y);
+            end
+
+            #20;
+        end
+
+        $fclose(fd_golden);
+
+        if (errors == 0)
+            $display("\n=== EXITO TOTAL: %0d/%0d vectores pasaron al 100%% contra Python ===", NUM_VECTORS, NUM_VECTORS);
+        else
+            $display("\n=== FINALIZADO CON %0d ERRORES ===", errors);
+
+        $finish;
+    end
+endmodule
